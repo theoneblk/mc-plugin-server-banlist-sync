@@ -1,0 +1,128 @@
+name: CI
+
+on:
+  pull_request:
+    paths:
+      - "**/src/**"
+      - "**.gradle.kts"
+      - "gradle/**"
+      - "gradle.properties"
+      - "gradlew"
+  push:
+    branches: [master]
+    tags: ["v*"]
+    paths:
+      - "**/src/**"
+      - "**.gradle.kts"
+      - "gradle/**"
+      - "gradle.properties"
+      - "gradlew"
+
+jobs:
+  test:
+    name: Paper ${{ matrix.paper }} (Java ${{ matrix.java }})
+    runs-on: docker
+    container:
+      image: data.forgejo.org/oci/node:24-trixie
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: 26.1.+, paper: "26.1", java: "25" }
+          - { api: 26.2.+, paper: "26.2", java: "25" }
+          - { api: 26.3.+, paper: "26.3", java: "25" }
+          - { api: 26.4.+, paper: "26.4", java: "25" }
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: https://data.forgejo.org/actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: ${{ matrix.java }}
+          cache: gradle
+      - run: |
+          ./gradlew --no-daemon clean build test jar \
+            -PpaperApiVersion=${{ matrix.api }} \
+            -PpaperApiTarget=${{ matrix.paper }} \
+            -PjavaVersion=${{ matrix.java }}
+
+  publish:
+    if: forge.event_name == 'push'
+    needs: test
+    name: Publish ${{ matrix.paper }}
+    runs-on: docker
+    container:
+      image: data.forgejo.org/oci/node:24-trixie
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: 26.1.+, paper: "26.1", java: "25" }
+          - { api: 26.2.+, paper: "26.2", java: "25" }
+          - { api: 26.3.+, paper: "26.3", java: "25" }
+          - { api: 26.4.+, paper: "26.4", java: "25" }
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: https://data.forgejo.org/actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: ${{ matrix.java }}
+          cache: gradle
+      - run: |
+          ./gradlew --no-daemon publishAllPublicationsToForgejoRepository \
+            -PpaperApiVersion=${{ matrix.api }} \
+            -PpaperApiTarget=${{ matrix.paper }} \
+            -PjavaVersion=${{ matrix.java }}
+        env:
+          PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+
+  # Separate from publish so a failed upload can be run again: Forgejo refuses to replace a release.
+  modrinth:
+    if: forge.ref_type == 'tag' && vars.MODRINTH_PROJECT_ID != ''
+    needs: publish
+    name: Modrinth ${{ matrix.paper }}
+    runs-on: docker
+    container:
+      image: data.forgejo.org/oci/node:24-trixie
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: 26.1.+, paper: "26.1", java: "25", game: "26.1.2" }
+          - { api: 26.2.+, paper: "26.2", java: "25", game: "26.2" }
+          - { api: 26.3.+, paper: "26.3", java: "25", game: "26.3" }
+          - { api: 26.4.+, paper: "26.4", java: "25", game: "26.4,26.4.1" }
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: https://data.forgejo.org/actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: ${{ matrix.java }}
+          cache: gradle
+      - run: |
+          ./gradlew --no-daemon :ban-sync:modrinth \
+            -PpaperApiVersion=${{ matrix.api }} \
+            -PpaperApiTarget=${{ matrix.paper }} \
+            -PjavaVersion=${{ matrix.java }} \
+            -PmodrinthGameVersions=${{ matrix.game }}
+        env:
+          MODRINTH_PROJECT_ID: ${{ vars.MODRINTH_PROJECT_ID }}
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+
+  release:
+    if: forge.ref_type == 'tag'
+    needs: publish
+    runs-on: docker
+    container:
+      image: data.forgejo.org/oci/node:24-trixie
+    steps:
+      - uses: https://data.forgejo.org/actions/forgejo-release@v2.13.4
+        with:
+          direction: upload
+          url: ${{ forge.server_url }}
+          skip-assets: true

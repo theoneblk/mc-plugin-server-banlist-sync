@@ -1,0 +1,20 @@
+name: BanSync
+version: "${version}"
+main: dev.example.bansync.BanSyncPlugin
+api-version: "${apiVersion}"
+description: Synchronizes player UUID bans and IP bans across Paper servers through a shared database (H2, MongoDB, MariaDB/MySQL or PostgreSQL), including unbans.
+author: BanSync
+libraries:
+  - com.h2database:h2:2.6.260
+  - org.mongodb:mongodb-driver-sync:5.13.0
+  - org.mariadb.jdbc:mariadb-java-client:3.5.3
+  - org.postgresql:postgresql:42.7.7
+commands:
+  bansync:
+    description: Manage BanSync
+    usage: /bansync <sync|status|reload>
+    permission: bansync.admin
+permissions:
+  bansync.admin:
+    description: Allows administration of BanSync.
+    default: op
